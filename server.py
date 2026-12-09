@@ -59,10 +59,22 @@ NIFTY500_URL = "https://archives.nseindia.com/content/indices/ind_nifty500list.c
 
 def fetch_nifty500_symbols():
     """Pull the current official Nifty 500 constituent list from NSE.
-    Returns None on any failure (caller falls back to FALLBACK_SYMBOLS)."""
+    Returns None on any failure (caller falls back to FALLBACK_SYMBOLS).
+    NSE's site blocks bare requests (no browser-like headers/cookies), so
+    we first visit the homepage with a session to pick up cookies, then
+    request the CSV with a matching Referer -- same as a real browser."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
     try:
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-        r = requests.get(NIFTY500_URL, headers=headers, timeout=15)
+        s = requests.Session()
+        s.headers.update(headers)
+        s.get("https://www.nseindia.com", timeout=15)       # picks up cookies
+        s.get("https://www.nseindia.com/market-data/live-equity-market", timeout=15)
+        r = s.get(NIFTY500_URL, headers={"Referer": "https://www.nseindia.com/"}, timeout=15)
         r.raise_for_status()
         reader = csv.DictReader(io.StringIO(r.text))
         syms = [row["Symbol"].strip() for row in reader if row.get("Symbol", "").strip()]
@@ -268,7 +280,22 @@ def api_scan():
     return jsonify({"stocks": data, "asOf": ts})
 
 
+@app.route("/")
+def health():
+    with _lock:
+        n = len(_cache["data"])
+    return jsonify({"status": "ok", "stocks_loaded": n})
+
+
+# Start the background fetch loop as soon as this module loads -- this runs
+# under `python server.py` (local) AND under gunicorn (cloud hosting), since
+# gunicorn imports this file rather than running the __main__ block below.
+# Binding to the port happens immediately; data populates in the background,
+# so a host's health check doesn't time out waiting for the first 500-symbol
+# fetch to finish (which can take a few minutes).
+threading.Thread(target=background_loop, daemon=True).start()
+
 if __name__ == "__main__":
-    refresh_cache()  # populate once before serving
-    threading.Thread(target=background_loop, daemon=True).start()
-    app.run(host="127.0.0.1", port=5000)
+    import os
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
