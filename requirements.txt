@@ -4,4 +4,5 @@ yfinance>=0.2.40
 pandas
 numpy
 requests
+curl_cffi
 gunicorn
