@@ -166,6 +166,7 @@ footer{background:#111;color:#bbb;text-align:center;padding:26px 20px;font-size:
       <label>Select Mode</label></div>
   </div>
 
+  <div class="tfrow" id="idxRow" style="margin-bottom:10px"></div>
   <div class="tfrow" id="tfRow"></div>
 
   <div class="tools">
@@ -237,7 +238,14 @@ const CONFIG = {
 
 const TFS=[{k:'D',l:'Daily',m:1},{k:'W',l:'Weekly',m:2.2},{k:'M',l:'Monthly',m:4.5},{k:'Q',l:'Quarterly',m:8},{k:'H',l:'Half Yearly',m:12},{k:'Y',l:'Yearly',m:20}];
 const SECTORS=['IT','Banking','Pharma','Auto','FMCG','Energy','Metals','Realty'];
-const DEFAULTS={crit:'approaching',type:'demand',mode:'standard',tf:'D',search:'',sort:'dist',str:1,fresh:'all',vol:'all',rr:1,min:'',max:'',sec:new Set(),trend:'all',dist:3};
+const DEFAULTS={crit:'approaching',type:'demand',mode:'standard',tf:'D',idx:'NIFTY500',search:'',sort:'dist',str:1,fresh:'all',vol:'all',rr:1,min:'',max:'',sec:new Set(),trend:'all',dist:3};
+const INDEX_TABS=[
+  {k:'NIFTY50',l:'Nifty 50'},{k:'NIFTY100',l:'Nifty 100'},{k:'NIFTY200',l:'Nifty 200'},{k:'NIFTY500',l:'Nifty 500'},
+  {k:'NIFTYBANK',l:'Nifty Bank'},{k:'NIFTYPVTBANK',l:'Pvt Bank'},{k:'NIFTYAUTO',l:'Auto'},{k:'NIFTYFMCG',l:'FMCG'},
+  {k:'NIFTYENERGY',l:'Energy'},{k:'NIFTYINFRA',l:'Infra'},{k:'NIFTYIT',l:'IT'},{k:'NIFTYMEDIA',l:'Media'},
+  {k:'NIFTYMETAL',l:'Metal'},{k:'NIFTYMNC',l:'MNC'},{k:'NIFTYPHARMA',l:'Pharma'},{k:'NIFTYREALTY',l:'Realty'},
+  {k:'NIFTYSERVSEC',l:'Service Sector'},
+];
 
 let S={...DEFAULTS,sec:new Set()}, loggedIn=!CONFIG.REQUIRE_LOGIN, shown=CONFIG.PAGE_SIZE, stocks=[], lastPx=new Map(), online=true;
 
@@ -302,6 +310,7 @@ function evalStock(s){
 function scan(){
   const maxD=loggedIn?S.dist:CONFIG.APPROACH_PCT, q=S.search.trim().toLowerCase();
   let res=stocks.map(evalStock).filter(Boolean).filter(r=>S.crit==='approaching'?(!r.inZ&&r.dist<=maxD):r.inZ);
+  res=res.filter(r=>!r.s.indices||!r.s.indices.length||r.s.indices.includes(S.idx));
   if(loggedIn){
     res=res.filter(r=>r.z.str>=S.str&&r.z.rr>=S.rr&&(S.fresh==='all'||r.z.fresh)&&(S.vol==='all'||r.s.volRatio>1.5)
       &&(S.min===''||r.s.ltp>=+S.min)&&(S.max===''||r.s.ltp<=+S.max)&&(!S.sec.size||S.sec.has(r.s.sector))
@@ -357,6 +366,11 @@ function render(){
 function seg(id,key){document.getElementById(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   S[key]=b.dataset.v;[...b.parentNode.children].forEach(x=>x.classList.toggle('on',x===b));shown=CONFIG.PAGE_SIZE;render()})}
 seg('critSeg','crit');seg('typeSeg','type');seg('modeSeg','mode');
+
+const idxRow=document.getElementById('idxRow');
+idxRow.innerHTML=INDEX_TABS.map(t=>`<button data-k="${t.k}" class="${t.k===S.idx?'on':''}" style="padding:9px 16px;font-size:13px">${t.l}</button>`).join('');
+idxRow.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  S.idx=b.dataset.k;[...idxRow.querySelectorAll('button')].forEach(x=>x.classList.toggle('on',x===b));shown=CONFIG.PAGE_SIZE;render()});
 
 const tfRow=document.getElementById('tfRow');
 tfRow.innerHTML=TFS.map(t=>`<button data-k="${t.k}" class="${t.k===S.tf?'on':''}">${t.l}</button>`).join('')+'<button class="reset" id="reset">Reset Filter</button>';
