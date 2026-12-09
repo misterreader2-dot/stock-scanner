@@ -1,0 +1,274 @@
+"""
+Real NSE data server for the Stock Zone Scanner.
+Fetches real OHLC data via yfinance (free, no API key) for a list of
+NSE stocks, computes demand/supply zones with a standard price-action
+(fractal swing) method, and serves it as JSON for the HTML scanner.
+
+Run:
+    pip install -r requirements.txt
+    python server.py
+
+Then in stock-scanner.html, CONFIG.DATA_URL is already set to:
+    http://127.0.0.1:5000/api/scan
+
+NOTE on data accuracy:
+- Daily/weekly/monthly/etc. candles come from Yahoo Finance's NSE feed
+  (ticker.NS). This is generally accurate for end-of-day OHLC, but is
+  NOT official exchange data and can lag by a few minutes to ~15-20
+  minutes intraday, and occasionally has gaps for illiquid symbols.
+- For a lower-latency or officially licensed feed, swap FETCH() below
+  for a broker API (Zerodha Kite Connect, Upstox, Angel One) or a
+  paid vendor (TrueData, Global Datafeeds) — the rest of this file
+  (zone math, JSON shape) stays the same.
+- The demand/supply zone algorithm here is a standard, publicly
+  documented price-action technique (fractal swing highs/lows with a
+  freshness/strength heuristic). It is NOT a reproduction of any
+  specific commercial product's proprietary formula.
+"""
+
+import io
+import csv
+import time
+import threading
+from datetime import datetime, timezone
+
+import numpy as np
+import pandas as pd
+import requests
+import yfinance as yf
+from flask import Flask, jsonify
+from flask_cors import CORS
+
+app = Flask(__name__)
+CORS(app)
+
+# Fallback list (used only if the live Nifty 500 list can't be fetched --
+# e.g. no internet, or NSE's archive is temporarily unreachable).
+FALLBACK_SYMBOLS = [
+    "RELIANCE","TCS","HDFCBANK","ICICIBANK","INFY","HINDUNILVR","ITC","SBIN",
+    "BHARTIARTL","BAJFINANCE","KOTAKBANK","LT","AXISBANK","ASIANPAINT","MARUTI",
+    "SUNPHARMA","TITAN","ULTRACEMCO","NESTLEIND","WIPRO","ONGC","NTPC","POWERGRID",
+    "M&M","TATASTEEL","ADANIENT","ADANIPORTS","JSWSTEEL","HCLTECH",
+    "TECHM","BAJAJFINSV","DRREDDY","CIPLA","GRASIM","HINDALCO","DIVISLAB",
+    "EICHERMOT","BRITANNIA","APOLLOHOSP","BPCL","COALINDIA","HEROMOTOCO",
+    "INDUSINDBK","SBILIFE","HDFCLIFE","UPL","BAJAJ-AUTO","TATACONSUM",
+]
+
+NIFTY500_URL = "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"
+
+
+def fetch_nifty500_symbols():
+    """Pull the current official Nifty 500 constituent list from NSE.
+    Returns None on any failure (caller falls back to FALLBACK_SYMBOLS)."""
+    try:
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+        r = requests.get(NIFTY500_URL, headers=headers, timeout=15)
+        r.raise_for_status()
+        reader = csv.DictReader(io.StringIO(r.text))
+        syms = [row["Symbol"].strip() for row in reader if row.get("Symbol", "").strip()]
+        if len(syms) >= 400:
+            print(f"Loaded {len(syms)} symbols from NSE's official Nifty 500 list.")
+            return syms
+        print(f"NSE list only had {len(syms)} rows -- looks wrong, using fallback.")
+    except Exception as e:
+        print(f"Could not fetch Nifty 500 list from NSE ({e}); using built-in fallback list.")
+    return None
+
+
+SYMBOLS = fetch_nifty500_symbols() or FALLBACK_SYMBOLS
+IS_FULL_NIFTY500 = len(SYMBOLS) >= 400
+
+TF_RESAMPLE = {
+    "D": None,     # use raw daily candles
+    "W": "W",
+    "M": "ME",
+    "Q": "QE",
+    "H": "2QE",    # half-yearly
+    "Y": "YE",
+}
+
+_cache = {"ts": 0, "data": []}
+_lock = threading.Lock()
+_hist_cache = {}       # symbol -> full OHLC DataFrame, kept across refreshes
+_hist_lock = threading.Lock()
+# 500 symbols is a lot of requests -- refresh less often than a 50-symbol
+# list to avoid hammering Yahoo Finance (which can start rate-limiting).
+REFRESH_SECONDS = 90 if IS_FULL_NIFTY500 else 60
+
+
+def resample_ohlc(df, rule):
+    if rule is None:
+        return df
+    agg = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+    out = df.resample(rule).agg(agg).dropna()
+    return out
+
+
+def find_zone(df, kind, min_bars=6):
+    """Fractal swing-based demand/supply zone, most recent qualifying pivot."""
+    highs = df["High"].values
+    lows = df["Low"].values
+    opens = df["Open"].values
+    closes = df["Close"].values
+    n = len(df)
+    if n < min_bars:
+        return None
+    for i in range(n - 3, 1, -1):
+        if kind == "demand":
+            if lows[i] <= lows[i - 1] and lows[i] <= lows[i - 2] and lows[i] <= lows[i + 1] and lows[i] <= lows[i + 2]:
+                lo = float(lows[i]); hi = float(max(opens[i], closes[i]))
+                if hi <= lo:
+                    continue
+                touched_after = np.any((lows[i + 1:] <= hi) & (highs[i + 1:] >= lo))
+                run = 0
+                for j in range(i + 1, n):
+                    if closes[j] >= closes[j - 1]:
+                        run += 1
+                    else:
+                        break
+                return {
+                    "lo": round(lo, 2), "hi": round(hi, 2),
+                    "fresh": bool(not touched_after),
+                    "str": int(min(5, max(1, run))),
+                    "rr": round(float(min(5, max(1, (df["High"].max() - df["Low"].min()) / (hi - lo + 1e-9) / 8))), 1),
+                }
+        else:
+            if highs[i] >= highs[i - 1] and highs[i] >= highs[i - 2] and highs[i] >= highs[i + 1] and highs[i] >= highs[i + 2]:
+                hi = float(highs[i]); lo = float(min(opens[i], closes[i]))
+                if hi <= lo:
+                    continue
+                touched_after = np.any((lows[i + 1:] <= hi) & (highs[i + 1:] >= lo))
+                run = 0
+                for j in range(i + 1, n):
+                    if closes[j] <= closes[j - 1]:
+                        run += 1
+                    else:
+                        break
+                return {
+                    "lo": round(lo, 2), "hi": round(hi, 2),
+                    "fresh": bool(not touched_after),
+                    "str": int(min(5, max(1, run))),
+                    "rr": round(float(min(5, max(1, (df["High"].max() - df["Low"].min()) / (hi - lo + 1e-9) / 8))), 1),
+                }
+    return None
+
+
+def build_stock(symbol, daily):
+    if daily is None or daily.empty or len(daily) < 30:
+        return None
+    sector = "NSE"
+    zones = {}
+    for k, rule in TF_RESAMPLE.items():
+        d = resample_ohlc(daily, rule)
+        if len(d) < 6:
+            continue
+        dem = find_zone(d, "demand")
+        sup = find_zone(d, "supply")
+        if dem and sup:
+            zones[k] = {"demand": dem, "supply": sup}
+    if "D" not in zones:
+        return None
+    last = daily.iloc[-1]
+    prev = daily.iloc[-2] if len(daily) > 1 else last
+    vol_avg = daily["Volume"].iloc[-21:-1].mean() if len(daily) > 21 else daily["Volume"].mean()
+    vol_ratio = float(last["Volume"] / vol_avg) if vol_avg else 1.0
+    hist = daily["Close"].iloc[-30:].tolist()
+    return {
+        "symbol": symbol,
+        "name": symbol,
+        "sector": sector,
+        "ltp": round(float(last["Close"]), 2),
+        "prev": round(float(prev["Close"]), 2),
+        "volRatio": round(vol_ratio, 2),
+        "zones": zones,
+        "hist": [round(float(x), 2) for x in hist],
+    }
+
+
+def fetch_one(symbol, tries=2):
+    """Per-symbol fetch via Ticker.history() -- more resilient than a single
+    bulk yf.download() call, which fails entirely if one symbol errors.
+    Uses an in-memory cache: the full 10y history is downloaded once, and
+    later calls only pull the last few days and merge them in. This keeps
+    a 500-symbol refresh fast and avoids hammering Yahoo every cycle."""
+    t = symbol + ".NS"
+    with _hist_lock:
+        cached = _hist_cache.get(symbol)
+    period = "10y" if cached is None else "5d"
+    last_err = None
+    for attempt in range(tries):
+        try:
+            df = yf.Ticker(t).history(period=period, interval="1d", auto_adjust=False)
+            if df is not None and not df.empty:
+                df = df[["Open", "High", "Low", "Close", "Volume"]].dropna()
+                if df.index.tz is not None:
+                    df.index = df.index.tz_localize(None)
+                if cached is not None:
+                    df = pd.concat([cached, df])
+                    df = df[~df.index.duplicated(keep="last")].sort_index()
+                with _hist_lock:
+                    _hist_cache[symbol] = df
+                return df
+        except Exception as e:
+            last_err = e
+            time.sleep(0.5)
+    if cached is not None:
+        return cached  # network hiccup on a refresh -- keep serving last known data
+    if last_err:
+        print(f"  {symbol}: failed after {tries} tries -> {last_err}")
+    return None
+
+
+def refresh_cache():
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    out = []
+    ok, fail = 0, 0
+    done = 0
+    first_run = not _hist_cache
+    note = " (first run downloads full history, can take a few minutes for 500 stocks)" if first_run else ""
+    print(f"Fetching {len(SYMBOLS)} symbols from Yahoo Finance...{note}")
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        futs = {ex.submit(fetch_one, s): s for s in SYMBOLS}
+        for fut in as_completed(futs):
+            s = futs[fut]
+            done += 1
+            df = fut.result()
+            if df is None or df.empty:
+                fail += 1
+            else:
+                rec = build_stock(s, df)
+                if rec:
+                    out.append(rec); ok += 1
+                else:
+                    fail += 1
+            if done % 25 == 0 or done == len(SYMBOLS):
+                print(f"  ...{done}/{len(SYMBOLS)} done ({ok} ok, {fail} failed)")
+    with _lock:
+        _cache["data"] = out
+        _cache["ts"] = time.time()
+    print(f"[{datetime.now(timezone.utc).isoformat()}] refreshed: {ok} ok, {fail} failed, {len(out)} total")
+    if ok == 0:
+        print("  -> ALL symbols failed. This usually means either:")
+        print("     1) no internet access from this machine/terminal, or")
+        print("     2) Yahoo Finance is blocking requests from here right now.")
+        print("     Try: pip install -U yfinance   (older versions break often)")
+
+
+def background_loop():
+    while True:
+        refresh_cache()
+        time.sleep(REFRESH_SECONDS)
+
+
+@app.route("/api/scan")
+def api_scan():
+    with _lock:
+        data = list(_cache["data"])
+        ts = _cache["ts"]
+    return jsonify({"stocks": data, "asOf": ts})
+
+
+if __name__ == "__main__":
+    refresh_cache()  # populate once before serving
+    threading.Thread(target=background_loop, daemon=True).start()
+    app.run(host="127.0.0.1", port=5000)

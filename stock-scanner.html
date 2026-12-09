@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zone Scanner – Live Demand & Supply Stock Scanner</title>
+<style>
+:root{
+  --bg1:#071e2b; --bg2:#0d3147; --bg3:#1a4a66;
+  --panel:rgba(255,255,255,.06); --line:rgba(255,255,255,.35);
+  --gold:#fdd04d; --green:#2fb360; --red:#e5484d; --text:#f4f8fb; --muted:#9db6c6;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--text);background:#fff}
+button{font:inherit;cursor:pointer;border:0;color:inherit}
+a{color:inherit;text-decoration:none}
+
+/* top bar + nav */
+.topbar{background:#222;color:#fff;font-size:14px}
+.topbar .in{max-width:1300px;margin:auto;padding:12px 20px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.topbar span{margin-right:22px}
+.nav{background:#fff;color:#111;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.nav .in{max-width:1300px;margin:auto;padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.logo{font-size:28px;font-weight:800;letter-spacing:-1px;color:#0d3147}
+.logo small{display:block;font-size:10px;font-weight:500;letter-spacing:.5px;color:#2a9d8f;margin-top:-4px}
+.nav ul{list-style:none;display:flex;flex-wrap:wrap;gap:0;font-weight:600;font-size:15px}
+.nav li{padding:0 14px;border-left:1px solid #ccc}
+.nav li:first-child{border-left:0}
+.nav li a:hover{color:#2a9d8f}
+#loginBtn{background:none;color:#111;font-weight:600}
+
+/* hero */
+.hero{background:linear-gradient(180deg,var(--bg1) 0%,var(--bg2) 55%,var(--bg3) 100%);padding:40px 20px 70px;position:relative;overflow:hidden}
+.wrap{max-width:1300px;margin:auto;position:relative;z-index:1}
+.titlebar{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:34px}
+.titlebar h1{font-size:40px;font-weight:800;flex:1;text-align:center;min-width:280px}
+.live{font-weight:600;font-size:17px;display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 0 0 rgba(47,179,96,.7);animation:pulse 1.6s infinite}
+.dot.off{background:var(--red);animation:none}
+@keyframes pulse{70%{box-shadow:0 0 0 10px rgba(47,179,96,0)}100%{box-shadow:0 0 0 0 rgba(47,179,96,0)}}
+.sub{color:var(--muted);font-size:13px;text-align:right;margin-top:2px}
+
+.toggles{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-bottom:34px}
+.tg{text-align:center}
+.seg{display:flex;border:2px solid var(--line);border-radius:8px;padding:4px;background:rgba(255,255,255,.04);gap:4px}
+.seg button{flex:1;padding:12px 8px;background:transparent;border-radius:5px;font-weight:700;font-size:16px;transition:.2s}
+.seg button:hover{background:rgba(255,255,255,.1)}
+.seg button.on{background:var(--gold);color:#222}
+.tg label{display:block;margin-top:10px;color:var(--muted);font-weight:600;font-size:17px}
+
+.tfrow{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-bottom:34px;align-items:center}
+.tfrow button{padding:13px 25px;border-radius:5px;background:rgba(10,60,80,.7);font-weight:700;font-size:16px;transition:.2s;border:1px solid rgba(255,255,255,.05)}
+.tfrow button:hover{background:rgba(30,100,130,.8)}
+.tfrow button.on{background:var(--green)}
+.tfrow .reset{background:var(--gold);color:#222;margin-left:30px}
+.tfrow .reset:hover{background:#ffdc6e}
+
+.tools{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;margin-bottom:20px;align-items:center}
+.tools input,.tools select{background:rgba(255,255,255,.08);border:1px solid var(--line);color:#fff;padding:10px 14px;border-radius:6px;font:inherit;outline:none}
+.tools select option{color:#000}
+.tools input:focus,.tools select:focus{border-color:var(--gold)}
+.count{color:var(--muted);font-size:14px}
+
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:20px}
+.card{position:relative;min-height:150px;border:2px solid #fff;border-radius:6px;background:linear-gradient(135deg,rgba(255,255,255,.18),rgba(8,40,58,.9) 70%);padding:12px;overflow:hidden;transition:transform .15s,box-shadow .15s}
+.card:not(.locked):hover{transform:translateY(-3px);box-shadow:0 8px 20px rgba(0,0,0,.35);cursor:pointer}
+.card .sym{font-weight:800;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+.card .nm{font-size:11px;color:var(--muted);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .px{font-size:20px;font-weight:700}
+.card .ch{font-size:12px;font-weight:700;margin-left:6px}
+.up{color:#4be08b}.down{color:#ff7377}
+.card.fu{animation:fu .8s}.card.fd{animation:fd .8s}
+@keyframes fu{0%{background-color:rgba(47,179,96,.5)}100%{background-color:transparent}}
+@keyframes fd{0%{background-color:rgba(229,72,77,.5)}100%{background-color:transparent}}
+.badge{font-size:10px;font-weight:800;padding:2px 6px;border-radius:3px;text-transform:uppercase;letter-spacing:.3px}
+.b-demand{background:rgba(47,179,96,.25);color:#4be08b}
+.b-supply{background:rgba(229,72,77,.25);color:#ff8a8d}
+.row{display:flex;justify-content:space-between;font-size:12px;margin-top:4px;color:#cfe0ea}
+.row b{color:#fff}
+.status{margin-top:6px;font-size:11px;font-weight:700;color:var(--gold)}
+.spark{width:100%;height:26px;margin-top:6px}
+.adv{border-top:1px dashed rgba(255,255,255,.25);margin-top:6px;padding-top:4px}
+.stars{color:var(--gold);letter-spacing:1px}
+
+.card.locked{cursor:pointer}
+.card.locked .blur{filter:blur(7px);opacity:.6;pointer-events:none;user-select:none}
+.card.locked .lock{position:absolute;inset:0;display:grid;place-items:center}
+.card.locked .lock svg{width:36px;height:36px}
+.empty{grid-column:1/-1;text-align:center;padding:50px;color:var(--muted);border:2px dashed var(--line);border-radius:8px}
+.more{display:block;margin:28px auto 0;padding:12px 32px;background:var(--gold);color:#222;font-weight:700;border-radius:6px}
+
+/* premium */
+.premium{background:linear-gradient(180deg,var(--bg3),#0b2e44);padding:50px 20px 70px}
+.premium h2{text-align:center;font-size:36px;margin-bottom:8px}
+.premium h2::before{content:"👑";display:block;font-size:30px}
+.premium p.lead{text-align:center;color:var(--muted);margin-bottom:30px}
+.pf{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.pcard{border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:16px;background:rgba(255,255,255,.05);position:relative}
+.pcard h3{font-size:15px;margin-bottom:10px;display:flex;justify-content:space-between}
+.pcard.locked{opacity:.55}
+.pcard.locked::after{content:"🔒";position:absolute;top:12px;right:14px}
+.pcard.locked h3 span{visibility:hidden}
+.tgl{display:flex;gap:6px;flex-wrap:wrap}
+.tgl button{padding:7px 12px;border-radius:4px;background:rgba(255,255,255,.1);font-size:13px;font-weight:600}
+.tgl button.on{background:var(--gold);color:#222}
+.pcard input[type=range]{width:100%;accent-color:var(--gold)}
+.pcard .v{font-size:12px;color:var(--muted)}
+.pcard input[type=number]{width:48%;background:rgba(255,255,255,.1);border:1px solid var(--line);color:#fff;padding:7px;border-radius:4px}
+.cta{display:block;margin:34px auto 0;padding:14px 40px;background:var(--gold);color:#222;font-weight:800;border-radius:6px;font-size:17px}
+
+footer{background:#111;color:#bbb;text-align:center;padding:26px 20px;font-size:13px;line-height:1.7}
+
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;place-items:center;z-index:50;padding:20px}
+.modal.open{display:grid}
+.box{background:linear-gradient(160deg,#0d3147,#071e2b);border:1px solid rgba(255,255,255,.3);border-radius:10px;max-width:460px;width:100%;padding:24px;position:relative}
+.box h3{font-size:22px;margin-bottom:4px}
+.box .x{position:absolute;top:10px;right:14px;background:none;font-size:26px;color:#fff}
+.box input{width:100%;padding:11px;margin:8px 0;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:#fff;font:inherit}
+.box .go{width:100%;padding:12px;background:var(--gold);color:#222;font-weight:800;border-radius:6px;margin-top:8px}
+.box .note{font-size:12px;color:var(--muted);margin-top:10px}
+.big{height:110px;width:100%;margin:12px 0}
+
+@media(max-width:1200px){.grid{grid-template-columns:repeat(4,1fr)}.pf{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:800px){.grid{grid-template-columns:repeat(2,1fr)}.toggles{grid-template-columns:1fr}.titlebar h1{font-size:28px}.tfrow .reset{margin-left:0}.pf{grid-template-columns:1fr}.nav ul{display:none}}
+</style>
+</head>
+<body>
+
+<div class="topbar"><div class="in">
+  <div><span>📞 +00-0000000000</span><span>✉ contact@example.com</span></div>
+  <div>𝕏 &nbsp; f &nbsp; ◎ &nbsp; ➤</div>
+</div></div>
+
+<header class="nav"><div class="in">
+  <div class="logo">Zone<span style="color:#2a9d8f">Scan</span><small>Your tagline here</small></div>
+  <ul>
+    <li><a href="#">Home</a></li><li><a href="#">About</a></li><li><a href="#">Courses</a></li>
+    <li><a href="#">Product</a></li><li><a href="#">Blog</a></li><li><a href="#">Gallery</a></li>
+    <li><a href="#">Contact</a></li><li><a href="#">What's New</a></li>
+    <li><button id="loginBtn">👤 Login</button></li><li>🛒</li>
+  </ul>
+</div></header>
+
+<section class="hero">
+<div class="wrap">
+  <div class="titlebar">
+    <div class="live"><span class="dot" id="dot"></span><span id="liveTxt">Live</span></div>
+    <h1>Stock Zone Scanner</h1>
+    <div>
+      <div class="live" style="justify-content:flex-end">Currently Scanning <span id="total">500</span> Stocks, Updating Live</div>
+      <div class="sub" id="updated">—</div>
+    </div>
+  </div>
+
+  <div class="toggles">
+    <div class="tg"><div class="seg" id="critSeg">
+      <button data-v="approaching" class="on">Approaching</button><button data-v="inzone">In Zone / Reacting</button></div>
+      <label>Select Criteria</label></div>
+    <div class="tg"><div class="seg" id="typeSeg">
+      <button data-v="demand" class="on">Demand</button><button data-v="supply">Supply</button></div>
+      <label>Select Zone Type</label></div>
+    <div class="tg"><div class="seg" id="modeSeg">
+      <button data-v="standard" class="on">Standard Mode</button><button data-v="advanced">Advanced Mode</button></div>
+      <label>Select Mode</label></div>
+  </div>
+
+  <div class="tfrow" id="tfRow"></div>
+
+  <div class="tools">
+    <input id="search" placeholder="Search symbol / name…" autocomplete="off">
+    <span class="count" id="count"></span>
+    <select id="sort">
+      <option value="dist">Sort: Closest to zone</option>
+      <option value="chg">Sort: Day change %</option>
+      <option value="str">Sort: Zone strength</option>
+      <option value="sym">Sort: Symbol A–Z</option>
+    </select>
+  </div>
+
+  <div class="grid" id="grid"></div>
+  <button class="more" id="more" style="display:none">Load more</button>
+</div>
+</section>
+
+<section class="premium">
+<div class="wrap">
+  <h2>Premium Filters</h2>
+  <p class="lead">Refine results further.</p>
+  <div class="pf" id="pf">
+    <div class="pcard" data-f><h3>Zone Strength <span id="vStr">≥ 1</span></h3><input type="range" id="fStr" min="1" max="5" value="1"></div>
+    <div class="pcard" data-f><h3>Zone Freshness</h3><div class="tgl" id="fFresh"><button data-v="all" class="on">All</button><button data-v="fresh">Fresh only</button></div></div>
+    <div class="pcard" data-f><h3>Volume</h3><div class="tgl" id="fVol"><button data-v="all" class="on">All</button><button data-v="surge">Surge (&gt;1.5×)</button></div></div>
+    <div class="pcard" data-f><h3>Min Risk : Reward <span id="vRR">≥ 1</span></h3><input type="range" id="fRR" min="1" max="5" step=".5" value="1"></div>
+    <div class="pcard" data-f><h3>Price Range (₹)</h3><input type="number" id="fMin" placeholder="Min"> <input type="number" id="fMax" placeholder="Max"></div>
+    <div class="pcard" data-f><h3>Sector</h3><div class="tgl" id="fSec"></div></div>
+    <div class="pcard" data-f><h3>Day Trend</h3><div class="tgl" id="fTrend"><button data-v="all" class="on">All</button><button data-v="up">Gainers</button><button data-v="down">Losers</button></div></div>
+    <div class="pcard" data-f><h3>Distance to zone <span id="vDist">≤ 3%</span></h3><input type="range" id="fDist" min="0.5" max="6" step=".5" value="3"></div>
+  </div>
+  <button class="cta" id="cta">Login to Unlock</button>
+</div>
+</section>
+
+<footer>© Your Company. Demo data for illustration only — not investment advice.<br>Layout clone built as a template: replace branding, text and data source.</footer>
+
+<div class="modal" id="loginModal"><div class="box">
+  <button class="x" data-close>×</button>
+  <h3>Login</h3><div class="note" style="margin:0 0 8px">Demo login — any values work. Replace with your real auth.</div>
+  <input placeholder="Email" id="em"><input placeholder="Password" type="password" id="pw">
+  <button class="go" id="doLogin">Login</button>
+</div></div>
+
+<div class="modal" id="detailModal"><div class="box">
+  <button class="x" data-close>×</button>
+  <h3 id="dSym"></h3><div class="note" id="dName" style="margin:0"></div>
+  <svg class="big" id="dChart" viewBox="0 0 400 110" preserveAspectRatio="none"></svg>
+  <div id="dInfo"></div>
+</div></div>
+
+<script>
+/* ============ CONFIG — edit here ============ */
+const CONFIG = {
+  // Set to your JSON endpoint to use real data. Expected shape is documented in the README block below.
+  DATA_URL: "http://127.0.0.1:5000/api/scan",   // run server.py, then open this file
+  POLL_MS: 15000,            // real data refreshes slower than demo ticks
+  TOTAL: 500,                // number of stocks scanned (demo generator)
+  APPROACH_PCT: 3,           // "approaching" = within this % of zone edge
+  PAGE_SIZE: 12,
+  REQUIRE_LOGIN: false       // set true to re-enable the login gate
+};
+/* README — DATA_URL response format:
+   { "stocks":[ { "symbol":"ABC","name":"ABC Ltd","sector":"IT","ltp":123.4,"prev":120.1,"volRatio":1.2,
+       "zones":{ "D":{ "demand":{"lo":110,"hi":115,"str":4,"fresh":true,"rr":2.5},
+                       "supply":{"lo":130,"hi":135,"str":3,"fresh":false,"rr":1.8} },
+                 "W":{...},"M":{...},"Q":{...},"H":{...},"Y":{...} } } ] }                       */
+
+const TFS=[{k:'D',l:'Daily',m:1},{k:'W',l:'Weekly',m:2.2},{k:'M',l:'Monthly',m:4.5},{k:'Q',l:'Quarterly',m:8},{k:'H',l:'Half Yearly',m:12},{k:'Y',l:'Yearly',m:20}];
+const SECTORS=['IT','Banking','Pharma','Auto','FMCG','Energy','Metals','Realty'];
+const DEFAULTS={crit:'approaching',type:'demand',mode:'standard',tf:'D',search:'',sort:'dist',str:1,fresh:'all',vol:'all',rr:1,min:'',max:'',sec:new Set(),trend:'all',dist:3};
+
+let S={...DEFAULTS,sec:new Set()}, loggedIn=!CONFIG.REQUIRE_LOGIN, shown=CONFIG.PAGE_SIZE, stocks=[], lastPx=new Map(), online=true;
+
+/* ---------- demo data generator ---------- */
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R=rng(7);
+const SYL=['ra','vi','ta','ko','mar','sun','bha','nex','lo','gen','pro','tek','al','sy','dyn','uni','pri','zen','fin','orb','ham','cel','dur','kal'];
+function mkName(){let n='';const c=2+Math.floor(R()*2);for(let i=0;i<c;i++)n+=SYL[Math.floor(R()*SYL.length)];return n}
+function mkZone(p,type,m){
+  const w=(0.004+R()*0.011)*Math.sqrt(m), o=-0.012+R()*0.09;
+  let lo,hi; if(type==='demand'){hi=p*(1-o);lo=hi*(1-w)}else{lo=p*(1+o);hi=lo*(1+w)}
+  return {lo:+lo.toFixed(2),hi:+hi.toFixed(2),str:1+Math.floor(R()*5),fresh:R()>.45,rr:+(1+R()*3.5).toFixed(1)};
+}
+function genStocks(n){
+  const used=new Set(),out=[];
+  while(out.length<n){
+    let sym=mkName().toUpperCase().slice(0,9); if(used.has(sym))continue; used.add(sym);
+    const price=+(30+R()*R()*4000).toFixed(2), z={};
+    TFS.forEach(t=>z[t.k]={demand:mkZone(price,'demand',t.m),supply:mkZone(price,'supply',t.m)});
+    out.push({symbol:sym,name:sym[0]+sym.slice(1).toLowerCase()+' Ltd',sector:SECTORS[Math.floor(R()*SECTORS.length)],
+      ltp:price,prev:+(price*(1+(R()-.5)*.04)).toFixed(2),volRatio:+(0.5+R()*2).toFixed(2),zones:z,hist:Array.from({length:30},()=>price*(1+(R()-.5)*.03))});
+  }
+  return out;
+}
+function tickDemo(){
+  stocks.forEach(s=>{
+    const d=(R()-.5)*.0035; s.ltp=+(s.ltp*(1+d)).toFixed(2);
+    s.volRatio=+Math.max(.2,s.volRatio+(R()-.5)*.1).toFixed(2);
+    s.hist.push(s.ltp); if(s.hist.length>30)s.hist.shift();
+  });
+}
+
+/* ---------- live data layer ---------- */
+async function refresh(){
+  if(CONFIG.DATA_URL){
+    try{
+      const r=await fetch(CONFIG.DATA_URL,{cache:'no-store'}); if(!r.ok)throw 0;
+      const j=await r.json();
+      const old=new Map(stocks.map(s=>[s.symbol,s.hist]));
+      stocks=j.stocks.map(s=>{const h=(old.get(s.symbol)||[]).concat(s.ltp).slice(-30);return{...s,hist:h}});
+      setOnline(true);
+    }catch(e){setOnline(false);return}
+  }else{ if(!stocks.length)stocks=genStocks(CONFIG.TOTAL); else tickDemo(); }
+  document.getElementById('total').textContent=stocks.length;
+  document.getElementById('updated').textContent='Last update: '+new Date().toLocaleTimeString()+(CONFIG.DATA_URL?'':' · demo data');
+  render();
+}
+function setOnline(v){online=v;dot.classList.toggle('off',!v);liveTxt.textContent=v?'Live':'Reconnecting…'}
+
+/* ---------- scanning ---------- */
+function evalStock(s){
+  const z=s.zones[S.tf]?.[S.type]; if(!z)return null;
+  const p=s.ltp, inZ=p>=z.lo&&p<=z.hi; let dist,broken=false;
+  if(S.type==='demand'){ if(p>z.hi)dist=(p-z.hi)/p*100; else if(inZ)dist=0; else{broken=true} }
+  else { if(p<z.lo)dist=(z.lo-p)/p*100; else if(inZ)dist=0; else{broken=true} }
+  if(broken)return null;
+  const chg=(p-s.prev)/s.prev*100;
+  const moving = S.type==='demand' ? chg>0 : chg<0;           // moving away from zone = reacting
+  const status = inZ ? (moving?'Reacting':'In Zone') : 'Approaching';
+  return {s,z,dist,chg,status,inZ};
+}
+function scan(){
+  const maxD=loggedIn?S.dist:CONFIG.APPROACH_PCT, q=S.search.trim().toLowerCase();
+  let res=stocks.map(evalStock).filter(Boolean).filter(r=>S.crit==='approaching'?(!r.inZ&&r.dist<=maxD):r.inZ);
+  if(loggedIn){
+    res=res.filter(r=>r.z.str>=S.str&&r.z.rr>=S.rr&&(S.fresh==='all'||r.z.fresh)&&(S.vol==='all'||r.s.volRatio>1.5)
+      &&(S.min===''||r.s.ltp>=+S.min)&&(S.max===''||r.s.ltp<=+S.max)&&(!S.sec.size||S.sec.has(r.s.sector))
+      &&(S.trend==='all'||(S.trend==='up'?r.chg>0:r.chg<0)));
+  }
+  if(q)res=res.filter(r=>r.s.symbol.toLowerCase().includes(q)||r.s.name.toLowerCase().includes(q));
+  const by={dist:(a,b)=>a.dist-b.dist,chg:(a,b)=>b.chg-a.chg,str:(a,b)=>b.z.str-a.z.str||a.dist-b.dist,sym:(a,b)=>a.s.symbol.localeCompare(b.s.symbol)};
+  return res.sort(by[S.sort]);
+}
+
+/* ---------- render ---------- */
+const fmt=n=>n.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+function spark(h,w=120,ht=26){const mn=Math.min(...h),mx=Math.max(...h),r=mx-mn||1;
+  const pts=h.map((v,i)=>`${(i/(h.length-1)*w).toFixed(1)},${(ht-(v-mn)/r*(ht-2)-1).toFixed(1)}`).join(' ');
+  const up=h[h.length-1]>=h[0];return `<svg class="spark" viewBox="0 0 ${w} ${ht}" preserveAspectRatio="none"><polyline fill="none" stroke="${up?'#4be08b':'#ff7377'}" stroke-width="1.5" points="${pts}"/></svg>`}
+const LOCK='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/><circle cx="12" cy="15.5" r="1.2"/></svg>';
+
+function cardHTML(r,i){
+  const {s,z,dist,chg,status}=r, adv=S.mode==='advanced';
+  const key=s.symbol, prev=lastPx.get(key), flash=prev!==undefined&&prev!==s.ltp?(s.ltp>prev?' fu':' fd'):'';
+  return `<div class="card${flash}" data-sym="${s.symbol}">
+    <div class="sym">${s.symbol}<span class="badge b-${S.type}">${S.type}</span></div>
+    <div class="nm">${s.name} · ${s.sector}</div>
+    <div><span class="px">₹${fmt(s.ltp)}</span><span class="ch ${chg>=0?'up':'down'}">${chg>=0?'▲':'▼'} ${Math.abs(chg).toFixed(2)}%</span></div>
+    <div class="row"><span>Zone</span><b>${fmt(z.lo)} – ${fmt(z.hi)}</b></div>
+    <div class="row"><span>Distance</span><b>${dist.toFixed(2)}%</b></div>
+    <div class="status">● ${status}</div>
+    ${adv?`<div class="adv"><div class="row"><span>Strength</span><b class="stars">${'★'.repeat(z.str)}<span style="opacity:.25">${'★'.repeat(5-z.str)}</span></b></div>
+      <div class="row"><span>R : R</span><b>1 : ${z.rr}</b></div>
+      <div class="row"><span>Volume</span><b>${s.volRatio}×</b></div>
+      <div class="row"><span>Zone</span><b>${z.fresh?'Fresh':'Tested'}</b></div></div>`:''}
+    ${spark(s.hist)}
+  </div>`;
+}
+function lockedHTML(r){
+  return `<div class="card locked" data-lock><div class="blur"><div class="sym">Company</div><div class="px">₹0000.00</div><div class="row"><span>Zone</span><b>000 – 000</b></div><div class="row"><span>Distance</span><b>0.00%</b></div></div><div class="lock">${LOCK}</div></div>`;
+}
+function render(){
+  const res=scan(), grid=document.getElementById('grid');
+  const list=res.slice(0,loggedIn||!CONFIG.REQUIRE_LOGIN?shown:12);
+  document.getElementById('count').textContent=`${res.length} match${res.length===1?'':'es'} · ${TFS.find(t=>t.k===S.tf).l} · ${S.crit==='approaching'?'Approaching':'In Zone / Reacting'} ${S.type}`;
+  if(!list.length){grid.innerHTML='<div class="empty">No stocks match the current filters. Try another timeframe or press Reset Filter.</div>'}
+  else grid.innerHTML=(loggedIn||!CONFIG.REQUIRE_LOGIN)?list.map(cardHTML).join(''):list.map(lockedHTML).join('');
+  lastPx=new Map(stocks.map(s=>[s.symbol,s.ltp]));
+  const more=document.getElementById('more');
+  more.style.display=(loggedIn||!CONFIG.REQUIRE_LOGIN)&&res.length>shown?'block':'none';
+  document.querySelectorAll('[data-f]').forEach(e=>e.classList.toggle('locked',!(loggedIn||!CONFIG.REQUIRE_LOGIN)));
+  document.getElementById('cta').style.display=loggedIn?'none':'block';
+  loginBtn.textContent=loggedIn?'👤 Logout':'👤 Login';
+}
+
+/* ---------- controls ---------- */
+function seg(id,key){document.getElementById(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  S[key]=b.dataset.v;[...b.parentNode.children].forEach(x=>x.classList.toggle('on',x===b));shown=CONFIG.PAGE_SIZE;render()})}
+seg('critSeg','crit');seg('typeSeg','type');seg('modeSeg','mode');
+
+const tfRow=document.getElementById('tfRow');
+tfRow.innerHTML=TFS.map(t=>`<button data-k="${t.k}" class="${t.k===S.tf?'on':''}">${t.l}</button>`).join('')+'<button class="reset" id="reset">Reset Filter</button>';
+tfRow.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.id==='reset'){resetAll();return}
+  S.tf=b.dataset.k;[...tfRow.querySelectorAll('button[data-k]')].forEach(x=>x.classList.toggle('on',x===b));shown=CONFIG.PAGE_SIZE;render()});
+
+search.addEventListener('input',e=>{S.search=e.target.value;shown=CONFIG.PAGE_SIZE;render()});
+sort.addEventListener('change',e=>{S.sort=e.target.value;render()});
+more.addEventListener('click',()=>{shown+=CONFIG.PAGE_SIZE;render()});
+
+function tg(id,key){document.getElementById(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  S[key]=b.dataset.v;[...b.parentNode.children].forEach(x=>x.classList.toggle('on',x===b));render()})}
+tg('fFresh','fresh');tg('fVol','vol');tg('fTrend','trend');
+fStr.addEventListener('input',e=>{S.str=+e.target.value;vStr.textContent='≥ '+S.str;render()});
+fRR.addEventListener('input',e=>{S.rr=+e.target.value;vRR.textContent='≥ '+S.rr;render()});
+fDist.addEventListener('input',e=>{S.dist=+e.target.value;vDist.textContent='≤ '+S.dist+'%';render()});
+fMin.addEventListener('input',e=>{S.min=e.target.value;render()});
+fMax.addEventListener('input',e=>{S.max=e.target.value;render()});
+fSec.innerHTML=SECTORS.map(s=>`<button data-v="${s}">${s}</button>`).join('');
+fSec.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  S.sec.has(b.dataset.v)?S.sec.delete(b.dataset.v):S.sec.add(b.dataset.v);b.classList.toggle('on');render()});
+
+function resetAll(){
+  S={...DEFAULTS,sec:new Set()};shown=CONFIG.PAGE_SIZE;
+  const on=(id,v)=>[...document.getElementById(id).children].forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  on('critSeg','approaching');on('typeSeg','demand');on('modeSeg','standard');on('fFresh','all');on('fVol','all');on('fTrend','all');
+  [...fSec.children].forEach(b=>b.classList.remove('on'));
+  tfRow.querySelectorAll('button[data-k]').forEach(b=>b.classList.toggle('on',b.dataset.k==='D'));
+  search.value='';sort.value='dist';fStr.value=1;fRR.value=1;fDist.value=3;fMin.value='';fMax.value='';
+  vStr.textContent='≥ 1';vRR.textContent='≥ 1';vDist.textContent='≤ 3%';render();
+}
+
+/* ---------- login + detail modal ---------- */
+const open=id=>document.getElementById(id).classList.add('open'), close=()=>document.querySelectorAll('.modal').forEach(m=>m.classList.remove('open'));
+document.addEventListener('click',e=>{
+  if(e.target.matches('[data-close]')||e.target.classList.contains('modal'))close();
+  const c=e.target.closest('.card');
+  if(c?.hasAttribute('data-lock'))open('loginModal');
+  else if(c?.dataset.sym){showDetail(c.dataset.sym);open('detailModal')}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+loginBtn.addEventListener('click',()=>{loggedIn?(loggedIn=false,render()):open('loginModal')});
+cta.addEventListener('click',()=>open('loginModal'));
+doLogin.addEventListener('click',()=>{loggedIn=true;close();render()});
+
+function showDetail(sym){
+  const s=stocks.find(x=>x.symbol===sym);if(!s)return;
+  dSym.textContent=s.symbol;dName.textContent=s.name+' · '+s.sector;
+  const h=s.hist,mn=Math.min(...h),mx=Math.max(...h),r=mx-mn||1;
+  dChart.innerHTML=`<polyline fill="none" stroke="#fdd04d" stroke-width="2" points="${h.map((v,i)=>`${(i/(h.length-1)*400).toFixed(1)},${(105-(v-mn)/r*100).toFixed(1)}`).join(' ')}"/>`;
+  dInfo.innerHTML=TFS.map(t=>{const d=s.zones[t.k].demand,p=s.zones[t.k].supply;
+    return `<div class="row"><span>${t.l}</span><b><span class="up">D ${fmt(d.lo)}–${fmt(d.hi)}</span> &nbsp; <span class="down">S ${fmt(p.lo)}–${fmt(p.hi)}</span></b></div>`}).join('');
+}
+
+/* ---------- start ---------- */
+refresh();
+setInterval(refresh,CONFIG.POLL_MS);
+</script>
+</body>
+</html>
