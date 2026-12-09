@@ -39,6 +39,39 @@ import yfinance as yf
 from flask import Flask, jsonify
 from flask_cors import CORS
 
+# Yahoo Finance's anti-bot system fingerprints the TLS/HTTP client, not just
+# headers -- plain `requests` from a datacenter IP (Render, AWS, etc.) gets
+# flagged and starts failing with 401 "Invalid Crumb" / 429 errors, even
+# though the same code works fine on a home connection. curl_cffi's
+# "impersonate" mode replicates a real Chrome TLS fingerprint, which fixes
+# this in practice. We build one shared session and hand it to every
+# yf.Ticker() call below instead of letting yfinance create its own.
+try:
+    from curl_cffi import requests as cffi_requests
+    _HAS_CFFI = True
+except Exception as e:
+    print(f"curl_cffi not available ({e}); falling back to plain requests session (more likely to hit 401/429 on cloud hosts).")
+    _HAS_CFFI = False
+
+
+def _new_yf_session():
+    if _HAS_CFFI:
+        return cffi_requests.Session(impersonate="chrome")
+    return requests.Session()
+
+
+_YF_SESSION = _new_yf_session()
+_yf_session_lock = threading.Lock()
+
+
+def reset_yf_session():
+    """Throw away the current Yahoo Finance session (cookies + crumb) and
+    start a fresh one. Called after a 401/429/Crumb error, since those mean
+    the shared session itself -- not just one request -- is stuck."""
+    global _YF_SESSION
+    with _yf_session_lock:
+        _YF_SESSION = _new_yf_session()
+
 app = Flask(__name__)
 CORS(app)
 
@@ -60,8 +93,8 @@ FALLBACK_SYMBOLS = [
     "INDUSINDBK","SBILIFE","HDFCLIFE","UPL","BAJAJ-AUTO","TATACONSUM",
     "SHRIRAMFIN","TRENT","ADANIGREEN","ADANIPOWER","ADANIENSOL","DMART",
     "PIDILITIND","HAVELLS","DABUR","GODREJCP","MARICO","COLPAL","BERGEPAINT",
-    "SIEMENS","ABB","BOSCHLTD","HAL","BEL","BHEL","IRCTC","ZOMATO","PAYTM",
-    "NYKAA","POLICYBZR","LTIM","MPHASIS","PERSISTENT","COFORGE","LTTS",
+    "SIEMENS","ABB","BOSCHLTD","HAL","BEL","BHEL","IRCTC","ETERNAL","PAYTM",
+    "NYKAA","POLICYBZR","LTM","MPHASIS","PERSISTENT","COFORGE","LTTS",
     "GICRE","ICICIPRULI","ICICIGI","SBICARD","CHOLAFIN","MUTHOOTFIN",
     "BAJAJHLDNG","PNB","BANKBARODA","CANBK","UNIONBANK","IDFCFIRSTB",
     "FEDERALBNK","RBLBANK","AUBANK","TATACOMM","GAIL","PETRONET","IOC",
@@ -128,11 +161,11 @@ INDEX_MEMBERSHIP = {
         "GMRAIRPORT","CONCOR","IRB","SIEMENS","ABB","RVNL",
     ],
     "NIFTYIT": [
-        "TCS","INFY","HCLTECH","WIPRO","TECHM","LTIM","MPHASIS","PERSISTENT",
+        "TCS","INFY","HCLTECH","WIPRO","TECHM","LTM","MPHASIS","PERSISTENT",
         "COFORGE","LTTS",
     ],
     "NIFTYMEDIA": [
-        "ZOMATO","PVRINOX","NAZARA",  # NSE's media index has few large-cap
+        "ETERNAL","PVRINOX","NAZARA",  # NSE's media index has few large-cap
         # constituents and its composition changes often; this is a thin,
         # low-confidence list -- verify against NSE if this matters to you.
     ],
@@ -328,7 +361,7 @@ def fetch_one(symbol, tries=2):
     last_err = None
     for attempt in range(tries):
         try:
-            df = yf.Ticker(t).history(period=period, interval="1d", auto_adjust=False)
+            df = yf.Ticker(t, session=_YF_SESSION).history(period=period, interval="1d", auto_adjust=False)
             if df is not None and not df.empty:
                 df = df[["Open", "High", "Low", "Close", "Volume"]].dropna()
                 if df.index.tz is not None:
@@ -345,7 +378,12 @@ def fetch_one(symbol, tries=2):
             # Yahoo's crumb/cookie endpoint rate-limits bursts of parallel
             # requests (common from a shared cloud IP) -- back off harder
             # for a 429/401 than for an ordinary transient network error.
+            # A "Crumb" error also means Yahoo's cookie/crumb pair is now
+            # poisoned for the whole process (every call shares one
+            # session), so waiting alone won't fix it -- force a brand
+            # new session (new cookies, re-negotiated crumb) before retrying.
             if "429" in msg or "Crumb" in msg or "401" in msg:
+                reset_yf_session()
                 time.sleep(2 + attempt * 3)
             else:
                 time.sleep(0.5)
