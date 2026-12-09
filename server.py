@@ -49,8 +49,11 @@ from flask_cors import CORS
 try:
     from curl_cffi import requests as cffi_requests
     _HAS_CFFI = True
+    print("Yahoo Finance session: using curl_cffi (Chrome TLS impersonation).")
 except Exception as e:
-    print(f"curl_cffi not available ({e}); falling back to plain requests session (more likely to hit 401/429 on cloud hosts).")
+    print(f"Yahoo Finance session: curl_cffi NOT available ({e}) -- falling back to plain "
+          f"requests, which is far more likely to hit 401/429 'Invalid Crumb' errors on a "
+          f"cloud host. Check that curl_cffi installed correctly (see requirements.txt).")
     _HAS_CFFI = False
 
 
@@ -103,14 +106,14 @@ FALLBACK_SYMBOLS = [
     "COCHINSHIP","GRSE","BEML","RVNL","RAILTEL","IRCON","HUDCO","LICHSGFIN",
     "LICI","ABCAPITAL","ABFRL","AMBUJACEM","ACC","SHREECEM","DALBHARAT",
     "JKCEMENT","RAMCOCEM","INDIACEM","JSWENERGY","TATAELXSI","KPITTECH",
-    "CYIENT","ZENSAR","BIRLASOFT","WHIRLPOOL","VOLTAS","BLUESTARCO",
-    "CROMPTON","POLYCAB","KEI","FINOLEXIND","APLAPOLLO","JINDALSTEL","SAIL",
+    "CYIENT","ZENSARTECH","BSOFT","WHIRLPOOL","VOLTAS","BLUESTARCO",
+    "CROMPTON","POLYCAB","KEI","FINPIPE","APLAPOLLO","JINDALSTEL","SAIL",
     "NMDC","NATIONALUM","HINDZINC","VEDL","HINDCOPPER",
     "GMRAIRPORT","IRB","NCC","PNCINFRA","SUZLON","INOXWIND","TORNTPOWER",
     "TORNTPHARM","LUPIN","AUROPHARMA","ALKEM","GLENMARK","ZYDUSLIFE",
     "BIOCON","LAURUSLABS","IPCALAB","AJANTPHARM","ABBOTINDIA","PFIZER",
     "SANOFI","GLAXO","NATCOPHARM","GRANULES","FORTIS","MAXHEALTH",
-    "METROPOLIS","LALPATHLAB","JUBLFOOD","UBL","MCDOWELL-N","RADICO","VBL",
+    "METROPOLIS","LALPATHLAB","JUBLFOOD","UBL","UNITDSPR","RADICO","VBL",
     "EMAMILTD","PGHH","GILLETTE","KRBL","BALRAMCHIN","COROMANDEL",
     "CHAMBLFERT","PIIND","RALLIS","AARTIIND","VINATIORGA","NAVINFLUOR",
     "SRF","ATUL","TATACHEM","GHCL","TRIDENT","KPRMILL","PAGEIND","RAYMOND",
