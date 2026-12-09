@@ -42,8 +42,14 @@ from flask_cors import CORS
 app = Flask(__name__)
 CORS(app)
 
-# Fallback list (used only if the live Nifty 500 list can't be fetched --
-# e.g. no internet, or NSE's archive is temporarily unreachable).
+# Fallback list -- used whenever the live Nifty 500 CSV can't be fetched.
+# In practice this means "whenever running on a cloud host": NSE's site
+# blocks requests from most cloud/datacenter IP ranges outright (not a
+# headers problem), so this ~190-symbol list of well-known NSE large/mid
+# caps across many sectors is what actually ends up running most of the
+# time. It is NOT a copy of the official Nifty 500 index (that list
+# changes periodically and NSE is the only authoritative source for it)
+# -- just a broad, genuine set of real NSE tickers. Edit freely.
 FALLBACK_SYMBOLS = [
     "RELIANCE","TCS","HDFCBANK","ICICIBANK","INFY","HINDUNILVR","ITC","SBIN",
     "BHARTIARTL","BAJFINANCE","KOTAKBANK","LT","AXISBANK","ASIANPAINT","MARUTI",
@@ -52,6 +58,33 @@ FALLBACK_SYMBOLS = [
     "TECHM","BAJAJFINSV","DRREDDY","CIPLA","GRASIM","HINDALCO","DIVISLAB",
     "EICHERMOT","BRITANNIA","APOLLOHOSP","BPCL","COALINDIA","HEROMOTOCO",
     "INDUSINDBK","SBILIFE","HDFCLIFE","UPL","BAJAJ-AUTO","TATACONSUM",
+    "SHRIRAMFIN","TRENT","ADANIGREEN","ADANIPOWER","ADANIENSOL","DMART",
+    "PIDILITIND","HAVELLS","DABUR","GODREJCP","MARICO","COLPAL","BERGEPAINT",
+    "SIEMENS","ABB","BOSCHLTD","HAL","BEL","BHEL","IRCTC","ZOMATO","PAYTM",
+    "NYKAA","POLICYBZR","LTIM","MPHASIS","PERSISTENT","COFORGE","LTTS",
+    "GICRE","ICICIPRULI","ICICIGI","SBICARD","CHOLAFIN","MUTHOOTFIN",
+    "BAJAJHLDNG","PNB","BANKBARODA","CANBK","UNIONBANK","IDFCFIRSTB",
+    "FEDERALBNK","RBLBANK","AUBANK","TATACOMM","GAIL","PETRONET","IOC",
+    "HINDPETRO","OIL","IGL","MGL","ATGL","TATAPOWER","NHPC","SJVN","RECLTD",
+    "PFC","IRFC","IREDA","NBCC","NLCINDIA","CONCOR","GESHIP","SCI","MAZDOCK",
+    "COCHINSHIP","GRSE","BEML","RVNL","RAILTEL","IRCON","HUDCO","LICHSGFIN",
+    "LICI","ABCAPITAL","ABFRL","AMBUJACEM","ACC","SHREECEM","DALBHARAT",
+    "JKCEMENT","RAMCOCEM","INDIACEM","JSWENERGY","TATAELXSI","KPITTECH",
+    "CYIENT","ZENSAR","BIRLASOFT","WHIRLPOOL","VOLTAS","BLUESTARCO",
+    "CROMPTON","POLYCAB","KEI","FINOLEXIND","APLAPOLLO","JINDALSTEL","SAIL",
+    "NMDC","NATIONALUM","HINDZINC","VEDL","HINDCOPPER","GMRINFRA",
+    "GMRAIRPORT","IRB","NCC","PNCINFRA","SUZLON","INOXWIND","TORNTPOWER",
+    "TORNTPHARM","LUPIN","AUROPHARMA","ALKEM","GLENMARK","ZYDUSLIFE",
+    "BIOCON","LAURUSLABS","IPCALAB","AJANTPHARM","ABBOTINDIA","PFIZER",
+    "SANOFI","GLAXO","NATCOPHARM","GRANULES","FORTIS","MAXHEALTH",
+    "METROPOLIS","LALPATHLAB","JUBLFOOD","UBL","MCDOWELL-N","RADICO","VBL",
+    "EMAMILTD","PGHH","GILLETTE","KRBL","BALRAMCHIN","COROMANDEL",
+    "CHAMBLFERT","PIIND","RALLIS","AARTIIND","VINATIORGA","NAVINFLUOR",
+    "SRF","ATUL","TATACHEM","GHCL","TRIDENT","KPRMILL","PAGEIND","RAYMOND",
+    "ARVIND","BATA","RELAXO","KALYANKJIL","RAJESHEXPO","KANSAINER","ASTRAL",
+    "SUPREMEIND","PRINCEPIPE","DIXON","SYRMA","KAYNES","LODHA","DLF",
+    "GODREJPROP","OBEROIRLTY","PRESTIGE","BRIGADE","SOBHA","PHOENIXLTD",
+    "IBREALEST",
 ]
 
 NIFTY500_URL = "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"
