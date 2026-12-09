@@ -256,7 +256,14 @@ def fetch_one(symbol, tries=2):
                 return df
         except Exception as e:
             last_err = e
-            time.sleep(0.5)
+            msg = str(e)
+            # Yahoo's crumb/cookie endpoint rate-limits bursts of parallel
+            # requests (common from a shared cloud IP) -- back off harder
+            # for a 429/401 than for an ordinary transient network error.
+            if "429" in msg or "Crumb" in msg or "401" in msg:
+                time.sleep(2 + attempt * 3)
+            else:
+                time.sleep(0.5)
     if cached is not None:
         return cached  # network hiccup on a refresh -- keep serving last known data
     if last_err:
@@ -272,7 +279,13 @@ def refresh_cache():
     first_run = not _hist_cache
     note = " (first run downloads full history, can take a few minutes for 500 stocks)" if first_run else ""
     print(f"Fetching {len(SYMBOLS)} symbols from Yahoo Finance...{note}")
-    with ThreadPoolExecutor(max_workers=12) as ex:
+    # Do one request alone first, so the crumb/cookie handshake with Yahoo
+    # happens once before many threads hit it at the same time -- a burst
+    # of simultaneous crumb requests from one (often shared, on free cloud
+    # hosts) IP is what triggers the 429/"Invalid Crumb" errors.
+    if SYMBOLS:
+        fetch_one(SYMBOLS[0], tries=3)
+    with ThreadPoolExecutor(max_workers=4) as ex:
         futs = {ex.submit(fetch_one, s): s for s in SYMBOLS}
         for fut in as_completed(futs):
             s = futs[fut]
