@@ -400,6 +400,7 @@ function resetAll(){
   on('critSeg','approaching');on('typeSeg','demand');on('modeSeg','standard');on('fFresh','all');on('fVol','all');on('fTrend','all');
   [...fSec.children].forEach(b=>b.classList.remove('on'));
   tfRow.querySelectorAll('button[data-k]').forEach(b=>b.classList.toggle('on',b.dataset.k==='D'));
+  idxRow.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.k===DEFAULTS.idx));
   search.value='';sort.value='dist';fStr.value=1;fRR.value=1;fDist.value=3;fMin.value='';fMax.value='';
   vStr.textContent='≥ 1';vRR.textContent='≥ 1';vDist.textContent='≤ 3%';render();
 }
