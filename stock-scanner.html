@@ -223,7 +223,7 @@ footer{background:#111;color:#bbb;text-align:center;padding:26px 20px;font-size:
 /* ============ CONFIG — edit here ============ */
 const CONFIG = {
   // Set to your JSON endpoint to use real data. Expected shape is documented in the README block below.
-  DATA_URL: "http://127.0.0.1:5000/api/scan",   // run server.py, then open this file
+  DATA_URL: "/api/scan",   // relative -- works wherever this page is served from (Render, localhost, etc.)
   POLL_MS: 15000,            // real data refreshes slower than demo ticks
   TOTAL: 500,                // number of stocks scanned (demo generator)
   APPROACH_PCT: 3,           // "approaching" = within this % of zone edge
