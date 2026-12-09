@@ -86,6 +86,90 @@ FALLBACK_SYMBOLS = [
     "GODREJPROP","OBEROIRLTY","PRESTIGE","BRIGADE","SOBHA","PHOENIXLTD",
 ]
 
+# Best-effort index membership, for the Index filter in the UI. NSE's own
+# per-index lists are blocked from cloud hosts the same way the Nifty 500
+# CSV is (see fetch_nifty500_symbols below), so this is hand-curated from
+# general knowledge, NOT fetched live. Confidence is high for Bank/Auto/
+# FMCG/IT/Pharma/Metal/Realty/Energy; lower for Media/MNC/Service Sector/
+# Infra, whose exact official membership changes more often and is less
+# widely known. Edit this freely -- it's just Python lists.
+INDEX_MEMBERSHIP = {
+    "NIFTY50": [
+        "RELIANCE","TCS","HDFCBANK","ICICIBANK","INFY","HINDUNILVR","ITC","SBIN",
+        "BHARTIARTL","BAJFINANCE","KOTAKBANK","LT","AXISBANK","ASIANPAINT","MARUTI",
+        "SUNPHARMA","TITAN","ULTRACEMCO","NESTLEIND","WIPRO","ONGC","NTPC","POWERGRID",
+        "M&M","TATASTEEL","ADANIENT","ADANIPORTS","JSWSTEEL","HCLTECH","TECHM",
+        "BAJAJFINSV","DRREDDY","CIPLA","GRASIM","HINDALCO","DIVISLAB","EICHERMOT",
+        "BRITANNIA","APOLLOHOSP","BPCL","COALINDIA","HEROMOTOCO","INDUSINDBK",
+        "SBILIFE","HDFCLIFE","UPL","BAJAJ-AUTO","TATACONSUM","SHRIRAMFIN","TRENT",
+    ],
+    "NIFTYBANK": [
+        "HDFCBANK","ICICIBANK","KOTAKBANK","AXISBANK","SBIN","INDUSINDBK",
+        "BANKBARODA","PNB","FEDERALBNK","IDFCFIRSTB","AUBANK","CANBK",
+    ],
+    "NIFTYPVTBANK": [
+        "HDFCBANK","ICICIBANK","KOTAKBANK","AXISBANK","INDUSINDBK","IDFCFIRSTB",
+        "FEDERALBNK","AUBANK","RBLBANK",
+    ],
+    "NIFTYAUTO": [
+        "MARUTI","M&M","BAJAJ-AUTO","EICHERMOT","HEROMOTOCO","BOSCHLTD",
+        "APOLLOTYRE","MOTHERSON",
+    ],
+    "NIFTYFMCG": [
+        "HINDUNILVR","ITC","NESTLEIND","BRITANNIA","DABUR","GODREJCP","MARICO",
+        "COLPAL","TATACONSUM","UBL","VBL","EMAMILTD","PGHH","RADICO","BALRAMCHIN",
+    ],
+    "NIFTYENERGY": [
+        "RELIANCE","ONGC","NTPC","POWERGRID","BPCL","IOC","GAIL","COALINDIA",
+        "TATAPOWER","ADANIGREEN","ADANIPOWER","ADANIENSOL","HINDPETRO","PETRONET",
+    ],
+    "NIFTYINFRA": [
+        "LT","ADANIPORTS","POWERGRID","NTPC","ULTRACEMCO","GRASIM","BHARTIARTL",
+        "GMRAIRPORT","CONCOR","IRB","SIEMENS","ABB","RVNL",
+    ],
+    "NIFTYIT": [
+        "TCS","INFY","HCLTECH","WIPRO","TECHM","LTIM","MPHASIS","PERSISTENT",
+        "COFORGE","LTTS",
+    ],
+    "NIFTYMEDIA": [
+        "ZOMATO","PVRINOX","NAZARA",  # NSE's media index has few large-cap
+        # constituents and its composition changes often; this is a thin,
+        # low-confidence list -- verify against NSE if this matters to you.
+    ],
+    "NIFTYMETAL": [
+        "TATASTEEL","JSWSTEEL","HINDALCO","VEDL","JINDALSTEL","SAIL","NMDC",
+        "NATIONALUM","HINDZINC","HINDCOPPER","APLAPOLLO",
+    ],
+    "NIFTYMNC": [
+        "NESTLEIND","HINDUNILVR","SIEMENS","ABB","BOSCHLTD","COLPAL","PGHH",
+        "GILLETTE","AMBUJACEM","CYIENT",
+    ],
+    "NIFTYPHARMA": [
+        "SUNPHARMA","DRREDDY","CIPLA","DIVISLAB","LUPIN","AUROPHARMA","ALKEM",
+        "TORNTPHARM","ZYDUSLIFE","BIOCON","GLENMARK","LAURUSLABS","ABBOTINDIA",
+        "IPCALAB","GRANULES",
+    ],
+    "NIFTYREALTY": [
+        "DLF","GODREJPROP","OBEROIRLTY","PRESTIGE","BRIGADE","SOBHA","PHOENIXLTD",
+        "LODHA",
+    ],
+    "NIFTYSERVSEC": [
+        "BHARTIARTL","HDFCBANK","ICICIBANK","TCS","INFY","SBIN","KOTAKBANK",
+        "AXISBANK","LT","BAJFINANCE","ADANIPORTS","INDUSINDBK","HCLTECH",
+    ],
+}
+# NIFTY100/200/500 are treated as "the N biggest names in our universe" --
+# an approximation, since this whole fallback list is itself only ~225
+# names (not the real, NSE-only-sourced membership of those indices).
+INDEX_MEMBERSHIP["NIFTY100"] = FALLBACK_SYMBOLS[:100]
+INDEX_MEMBERSHIP["NIFTY200"] = FALLBACK_SYMBOLS[:200]
+INDEX_MEMBERSHIP["NIFTY500"] = list(FALLBACK_SYMBOLS)
+
+SYMBOL_INDICES = {}
+for _idx, _syms in INDEX_MEMBERSHIP.items():
+    for _s in _syms:
+        SYMBOL_INDICES.setdefault(_s, set()).add(_idx)
+
 NIFTY500_URL = "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"
 
 
@@ -200,7 +284,8 @@ def find_zone(df, kind, min_bars=6):
 def build_stock(symbol, daily):
     if daily is None or daily.empty or len(daily) < 30:
         return None
-    sector = "NSE"
+    indices = sorted(SYMBOL_INDICES.get(symbol, []))
+    sector = indices[0] if indices else "NSE"
     zones = {}
     for k, rule in TF_RESAMPLE.items():
         d = resample_ohlc(daily, rule)
@@ -221,6 +306,7 @@ def build_stock(symbol, daily):
         "symbol": symbol,
         "name": symbol,
         "sector": sector,
+        "indices": indices,
         "ltp": round(float(last["Close"]), 2),
         "prev": round(float(prev["Close"]), 2),
         "volRatio": round(vol_ratio, 2),
