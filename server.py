@@ -282,7 +282,10 @@ _hist_cache = {}       # symbol -> full OHLC DataFrame, kept across refreshes
 _hist_lock = threading.Lock()
 # 500 symbols is a lot of requests -- refresh less often than a 50-symbol
 # list to avoid hammering Yahoo Finance (which can start rate-limiting).
-REFRESH_SECONDS = 90 if IS_FULL_NIFTY500 else 60
+# Kept deliberately conservative: a shorter interval means more requests
+# per minute to Yahoo from this one (often shared, free-tier) cloud IP,
+# which is exactly what triggers the 401/429 "Invalid Crumb" rate-limit.
+REFRESH_SECONDS = 300
 
 
 def resample_ohlc(df, rule):
@@ -403,16 +406,18 @@ def fetch_one(symbol, tries=2):
         except Exception as e:
             last_err = e
             msg = str(e)
-            # Yahoo's crumb/cookie endpoint rate-limits bursts of parallel
-            # requests (common from a shared cloud IP) -- back off harder
-            # for a 429/401 than for an ordinary transient network error.
-            # A "Crumb" error also means Yahoo's cookie/crumb pair is now
-            # poisoned for the whole process (every call shares one
-            # session), so waiting alone won't fix it -- force a brand
-            # new session (new cookies, re-negotiated crumb) before retrying.
+            # Yahoo's crumb/cookie endpoint rate-limits a shared cloud IP
+            # that hits it too often. A fresh session (new cookies, a
+            # re-negotiated crumb) is only worth forcing on the LAST retry
+            # for this symbol -- doing it on every attempt means every
+            # retry re-triggers Yahoo's crumb handshake too, which is
+            # itself a request and can make an active rate-limit worse
+            # instead of better. Backing off for longer, with few retries,
+            # is gentler on a shared IP that may already be flagged.
             if "429" in msg or "Crumb" in msg or "401" in msg:
-                reset_yf_session()
-                time.sleep(2 + attempt * 3)
+                if attempt == tries - 2:  # about to make our last attempt
+                    reset_yf_session()
+                time.sleep(8 + attempt * 10)
             else:
                 time.sleep(0.5)
     if cached is not None:
@@ -436,7 +441,7 @@ def refresh_cache():
     # hosts) IP is what triggers the 429/"Invalid Crumb" errors.
     if SYMBOLS:
         fetch_one(SYMBOLS[0], tries=3)
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=2) as ex:
         futs = {ex.submit(fetch_one, s): s for s in SYMBOLS}
         for fut in as_completed(futs):
             s = futs[fut]
