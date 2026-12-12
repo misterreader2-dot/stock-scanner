@@ -240,11 +240,7 @@ const TFS=[{k:'D',l:'Daily',m:1},{k:'W',l:'Weekly',m:2.2},{k:'M',l:'Monthly',m:4
 const SECTORS=['IT','Banking','Pharma','Auto','FMCG','Energy','Metals','Realty'];
 const DEFAULTS={crit:'approaching',type:'demand',mode:'standard',tf:'D',idx:'NIFTY500',search:'',sort:'dist',str:1,fresh:'all',vol:'all',rr:1,min:'',max:'',sec:new Set(),trend:'all',dist:3};
 const INDEX_TABS=[
-  {k:'NIFTY50',l:'Nifty 50'},{k:'NIFTY100',l:'Nifty 100'},{k:'NIFTY200',l:'Nifty 200'},{k:'NIFTY500',l:'Nifty 500'},
-  {k:'NIFTYBANK',l:'Nifty Bank'},{k:'NIFTYPVTBANK',l:'Pvt Bank'},{k:'NIFTYAUTO',l:'Auto'},{k:'NIFTYFMCG',l:'FMCG'},
-  {k:'NIFTYENERGY',l:'Energy'},{k:'NIFTYINFRA',l:'Infra'},{k:'NIFTYIT',l:'IT'},{k:'NIFTYMEDIA',l:'Media'},
-  {k:'NIFTYMETAL',l:'Metal'},{k:'NIFTYMNC',l:'MNC'},{k:'NIFTYPHARMA',l:'Pharma'},{k:'NIFTYREALTY',l:'Realty'},
-  {k:'NIFTYSERVSEC',l:'Service Sector'},
+  {k:'NIFTY500',l:'Nifty 500'},
 ];
 
 let S={...DEFAULTS,sec:new Set()}, loggedIn=!CONFIG.REQUIRE_LOGIN, shown=CONFIG.PAGE_SIZE, stocks=[], lastPx=new Map(), online=true;
