@@ -379,12 +379,130 @@ def build_stock(symbol, daily):
     }
 
 
+# ---------------------------------------------------------------------------
+# Angel One SmartAPI data source (used automatically when its credentials are
+# set as environment variables; otherwise the Yahoo Finance path below is used).
+# Required env vars: ANGEL_API_KEY, ANGEL_CLIENT_ID, ANGEL_PIN, ANGEL_TOTP_SECRET
+# ---------------------------------------------------------------------------
+import os
+import json
+
+ANGEL_API_KEY = os.environ.get("ANGEL_API_KEY", "").strip()
+ANGEL_CLIENT_ID = os.environ.get("ANGEL_CLIENT_ID", "").strip()
+ANGEL_PIN = os.environ.get("ANGEL_PIN", "").strip()
+ANGEL_TOTP_SECRET = os.environ.get("ANGEL_TOTP_SECRET", "").strip()
+ANGEL_ENABLED = bool(ANGEL_API_KEY and ANGEL_CLIENT_ID and ANGEL_PIN and ANGEL_TOTP_SECRET)
+ANGEL_SCRIP_URL = "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json"
+ANGEL_CALL_GAP = 0.4          # seconds between historical calls (limit is ~3/sec)
+ANGEL_CHUNK_DAYS = 1800       # ONE_DAY candles: max 2000 days per request
+
+_angel = {"obj": None}
+_angel_tokens = {}            # symbol -> NSE token
+_angel_lock = threading.Lock()
+
+
+def angel_login():
+    """(Re)create the SmartAPI session. Returns True on success."""
+    try:
+        import pyotp
+        from SmartApi import SmartConnect
+        obj = SmartConnect(api_key=ANGEL_API_KEY)
+        totp = pyotp.TOTP(ANGEL_TOTP_SECRET).now()
+        res = obj.generateSession(ANGEL_CLIENT_ID, ANGEL_PIN, totp)
+        if not res or not res.get("status"):
+            print(f"Angel One login FAILED: {res}")
+            return False
+        _angel["obj"] = obj
+        print("Angel One login OK.")
+        return True
+    except Exception as e:
+        print(f"Angel One login error: {e}")
+        return False
+
+
+def angel_load_tokens():
+    """Map our NSE symbols to Angel One instrument tokens (cash segment, -EQ)."""
+    if _angel_tokens:
+        return
+    try:
+        r = requests.get(ANGEL_SCRIP_URL, timeout=60)
+        r.raise_for_status()
+        eq = {}
+        for row in r.json():
+            if row.get("exch_seg") == "NSE" and str(row.get("symbol", "")).endswith("-EQ"):
+                eq[row["symbol"][:-3]] = row["token"]
+        for s in SYMBOLS:
+            if s in eq:
+                _angel_tokens[s] = eq[s]
+        print(f"Angel One: mapped {len(_angel_tokens)}/{len(SYMBOLS)} symbols to tokens.")
+    except Exception as e:
+        print(f"Angel One: could not load instrument list: {e}")
+
+
+def _angel_candles(token, start, end):
+    obj = _angel["obj"]
+    res = obj.getCandleData({
+        "exchange": "NSE", "symboltoken": token, "interval": "ONE_DAY",
+        "fromdate": start.strftime("%Y-%m-%d 09:15"),
+        "todate": end.strftime("%Y-%m-%d 15:30"),
+    })
+    if not res or not res.get("status"):
+        raise RuntimeError(str(res))
+    return res.get("data") or []
+
+
+def angel_fetch_one(symbol, tries=2):
+    from datetime import timedelta
+    token = _angel_tokens.get(symbol)
+    with _hist_lock:
+        cached = _hist_cache.get(symbol)
+    if not token:
+        return cached
+    end = datetime.now()
+    start = end - timedelta(days=(10 if cached is None else 7) * (365 if cached is None else 1))
+    rows, last_err = [], None
+    for attempt in range(tries):
+        try:
+            rows = []
+            cur = start
+            while cur < end:
+                nxt = min(cur + timedelta(days=ANGEL_CHUNK_DAYS), end)
+                with _angel_lock:
+                    rows += _angel_candles(token, cur, nxt)
+                    time.sleep(ANGEL_CALL_GAP)
+                cur = nxt + timedelta(days=1)
+            last_err = None
+            break
+        except Exception as e:
+            last_err = e
+            msg = str(e)
+            if "AG8001" in msg or "AG8002" in msg or "Invalid Token" in msg:
+                angel_login()
+            time.sleep(1 + attempt)
+    if last_err is not None or not rows:
+        if last_err:
+            print(f"  {symbol}: Angel One fetch failed -> {last_err}")
+        return cached
+    df = pd.DataFrame(rows, columns=["ts", "Open", "High", "Low", "Close", "Volume"])
+    df.index = pd.to_datetime(df["ts"].str[:10])
+    df = df[["Open", "High", "Low", "Close", "Volume"]].astype(float).dropna()
+    if cached is not None:
+        df = pd.concat([cached, df])
+    df = df[~df.index.duplicated(keep="last")].sort_index()
+    with _hist_lock:
+        _hist_cache[symbol] = df
+    return df
+
+
+
 def fetch_one(symbol, tries=2):
     """Per-symbol fetch via Ticker.history() -- more resilient than a single
     bulk yf.download() call, which fails entirely if one symbol errors.
     Uses an in-memory cache: the full 10y history is downloaded once, and
     later calls only pull the last few days and merge them in. This keeps
     a 500-symbol refresh fast and avoids hammering Yahoo every cycle."""
+    if ANGEL_ENABLED:
+        return angel_fetch_one(symbol)
     t = symbol + ".NS"
     with _hist_lock:
         cached = _hist_cache.get(symbol)
@@ -439,9 +557,19 @@ def refresh_cache():
     # happens once before many threads hit it at the same time -- a burst
     # of simultaneous crumb requests from one (often shared, on free cloud
     # hosts) IP is what triggers the 429/"Invalid Crumb" errors.
-    if SYMBOLS:
-        fetch_one(SYMBOLS[0], tries=3)
-    with ThreadPoolExecutor(max_workers=2) as ex:
+    if ANGEL_ENABLED:
+        print("Data source: Angel One SmartAPI")
+        if not angel_login():
+            print("  -> Angel One login failed; check ANGEL_* environment variables.")
+            return
+        angel_load_tokens()
+        workers = 1   # Angel One historical API allows ~3 requests/sec
+    else:
+        print("Data source: Yahoo Finance (set ANGEL_* env vars to use Angel One instead)")
+        if SYMBOLS:
+            fetch_one(SYMBOLS[0], tries=3)
+        workers = 2
+    with ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {ex.submit(fetch_one, s): s for s in SYMBOLS}
         for fut in as_completed(futs):
             s = futs[fut]
