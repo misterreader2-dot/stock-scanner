@@ -457,6 +457,14 @@ def refresh_cache():
                     fail += 1
             if done % 25 == 0 or done == len(SYMBOLS):
                 print(f"  ...{done}/{len(SYMBOLS)} done ({ok} ok, {fail} failed)")
+                # First load only: publish partial results as they arrive so the
+                # page fills up gradually instead of showing 0 stocks for the
+                # whole 500-symbol download. Later refreshes keep serving the
+                # previous full data until the new pass is complete.
+                if first_run and out:
+                    with _lock:
+                        _cache["data"] = list(out)
+                        _cache["ts"] = time.time()
     with _lock:
         _cache["data"] = out
         _cache["ts"] = time.time()
