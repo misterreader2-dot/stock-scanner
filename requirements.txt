@@ -6,3 +6,6 @@ numpy
 requests
 curl_cffi
 gunicorn
+smartapi-python
+pyotp
+logzero
